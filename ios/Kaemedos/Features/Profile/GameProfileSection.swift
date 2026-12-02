@@ -8,6 +8,7 @@ struct GameProfileSection: View {
     @State private var errorMessage: String?
     @State private var showInventory = false
     @State private var locator = BaseCityLocator()
+    @State private var showCityPicker = false
 
     private var isLocating: Bool { locator.isBusy }
 
@@ -39,7 +40,8 @@ struct GameProfileSection: View {
                     }
                 }
                 Button {
-                    locate()
+                    // Nothing chosen yet: straight to the GPS; else the picker (GPS or by name)
+                    if me.city == nil { locate() } else { showCityPicker = true }
                 } label: {
                     HStack {
                         SocialSettingsLabel(title: "Ciudad base", systemImage: "mappin.and.ellipse")
@@ -85,12 +87,18 @@ struct GameProfileSection: View {
         } header: {
             SocialSectionHeader(title: "Juego")
         } footer: {
-            Text("Tu ciudad base decide los rankings de país y ciudad. Puedes cambiarla una vez cada 30 días. Nadie ve dónde vives: los rankings solo muestran el área total.")
+            Text("Tu ciudad base decide los rankings de país y ciudad. Con tu ubicación actual puedes cambiarla cuando quieras; eligiéndola a mano, una vez cada 30 días. Nadie ve dónde vives: los rankings solo muestran el área total.")
         }
         .listRowBackground(Color.surface)
         .task { await season.load(force: false) }
         .sheet(isPresented: $showInventory, onDismiss: { Task { await season.load(force: true) } }) {
             InventorySheet()
+        }
+        .sheet(isPresented: $showCityPicker, onDismiss: { Task { await season.load(force: true) } }) {
+            BaseCityPickerSheet(
+                current: season.globalMe.map(cityText),
+                manualLockedUntil: APIDate.parse(season.globalMe?.canChangeLocationAt)
+            )
         }
         .km2Confirm(
             item: $detected,
@@ -221,6 +229,7 @@ final class BaseCityLocator {
                 "countryName": city.countryName,
                 "lat": city.latitude,
                 "lng": city.longitude,
+                "source": city.fromGPS ? "gps" : "manual",
             ])
             Haptics.success()
             await SeasonStore.shared.load(force: true)
@@ -233,12 +242,14 @@ final class BaseCityLocator {
     }
 }
 
-struct DetectedCity: Equatable {
+struct DetectedCity: Hashable {
     let city: String
     let countryCode: String
     let countryName: String
     let latitude: Double
     let longitude: Double
+    /// Where you are now (any time); else chosen by hand (once every 30 days)
+    var fromGPS = true
 }
 
 /// One location fix (approximate is enough: it only tells the city), asking for permission if needed.

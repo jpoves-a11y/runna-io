@@ -154,7 +154,14 @@ for (const u of Object.values(users)) {
   if (res.status !== 200) throw new Error(`location: ${JSON.stringify(res.data)}`);
 }
 const relocation = await call('PATCH', '/api/users/me/location', { token: ana.token, body: { city: 'Huesca', countryCode: 'ES', countryName: 'España' } });
-check('the home city can only change every 30 days', relocation.status === 409 && !!relocation.data.canChangeAt, relocation);
+check('a city chosen by hand can only change every 30 days', relocation.status === 409 && !!relocation.data.canChangeAt, relocation);
+// Where you are now (GPS): any time
+const moved = await call('PATCH', '/api/users/me/location', { token: ana.token, body: { city: 'Huesca', countryCode: 'ES', countryName: 'España', lat: 42.1401, lng: -0.4089, source: 'gps' } });
+check('the base city follows your GPS location at any time', moved.status === 200 && moved.data.city === 'Huesca', moved);
+const back = await call('PATCH', '/api/users/me/location', { token: ana.token, body: { city: 'Zaragoza', countryCode: 'ES', countryName: 'España', lat: C[0] + 0.01234, lng: C[1], source: 'gps' } });
+check('and back again', back.status === 200 && back.data.city === 'Zaragoza', back);
+const gpsWithoutPoint = await call('PATCH', '/api/users/me/location', { token: ana.token, body: { city: 'Huesca', countryCode: 'ES', countryName: 'España', source: 'gps' } });
+check('"GPS" without a point counts as by hand', gpsWithoutPoint.status === 409, gpsWithoutPoint);
 const homeRow = await one('select home_lat from users where id = ?', [ana.id]);
 check('home coordinates are rounded to ~1 km', Math.abs(Number(homeRow.home_lat) - 41.66) < 1e-9, homeRow);
 const found = await call('GET', '/api/users/search?query=ana', { token: ben.token });

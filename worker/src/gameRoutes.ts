@@ -1284,10 +1284,13 @@ export function registerGameRoutes(app: Hono<AppEnv>): void {
         return fail(c, 409, `Tu club, ${club.name}, es de ${club.city}. Sal del club antes de cambiar tu ciudad base.`, { code: 'club_city' });
       }
     }
-    if (user.city && user.location_updated_at && !same) {
+    // Where you are now (the app's GPS): any time, you moved. A city chosen by hand: once every 30
+    // days (so nobody hops between rankings)
+    const fromGps = input.source === 'gps' && hasPoint;
+    if (user.city && user.location_updated_at && !same && !fromGps) {
       const next = Date.parse(user.location_updated_at) + 30 * 24 * 3600 * 1000;
       if (next > Date.now()) {
-        return fail(c, 409, 'Solo puedes cambiar tu ciudad una vez cada 30 días.', { canChangeAt: new Date(next).toISOString() });
+        return fail(c, 409, 'Una ciudad elegida a mano solo se puede cambiar una vez cada 30 días. Con tu ubicación actual puedes cambiarla cuando quieras.', { canChangeAt: new Date(next).toISOString(), code: 'too_soon' });
       }
     }
     // Coordinates are rounded to ~1 km: they only place the city (chests), never the exact home
