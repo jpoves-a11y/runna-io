@@ -14,21 +14,28 @@ struct GameProfileSection: View {
 
     var body: some View {
         Section {
-            if let me = season.globalMe {
-                HStack {
-                    SocialSettingsLabel(title: "Mapa global", systemImage: "globe.europe.africa")
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(Format.area(me.area))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        if let rank = me.worldRank {
-                            Text("Puesto \(rank) del mundo")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            // Sheets, dialogs and the load hang from this first row only: put on the Section, a List
+            // gives every row its own copy, and the copies fight over the same sheet (it opened and
+            // closed at once)
+            globalRow
+                .task { await season.load(force: false) }
+                .sheet(isPresented: $showInventory, onDismiss: { Task { await season.load(force: true) } }) {
+                    InventorySheet()
                 }
+                .sheet(isPresented: $showCityPicker, onDismiss: { Task { await season.load(force: true) } }) {
+                    BaseCityPickerSheet(
+                        current: season.globalMe.map(cityText),
+                        manualLockedUntil: APIDate.parse(season.globalMe?.canChangeLocationAt)
+                    )
+                }
+                .km2Confirm(
+                    item: $detected,
+                    title: { "¿Tu ciudad base es \($0.city) (\($0.countryName))?" },
+                    message: { _ in "La usaremos para los rankings de tu país y tu ciudad y para los cofres de los clubes." },
+                    destructive: false
+                ) { save($0) }
+                .errorAlert($errorMessage)
+            if let me = season.globalMe {
                 if me.monthArea > 0 {
                     HStack {
                         SocialSettingsLabel(title: "Este mes", systemImage: "calendar")
@@ -77,12 +84,6 @@ struct GameProfileSection: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            } else {
-                HStack {
-                    SocialSettingsLabel(title: "Mapa global", systemImage: "globe.europe.africa")
-                    Spacer()
-                    ProgressView()
-                }
             }
         } header: {
             SocialSectionHeader(title: "Juego")
@@ -90,23 +91,28 @@ struct GameProfileSection: View {
             Text("Tu ciudad base decide los rankings de país y ciudad. Con tu ubicación actual puedes cambiarla cuando quieras; eligiéndola a mano, una vez cada 30 días. Nadie ve dónde vives: los rankings solo muestran el área total.")
         }
         .listRowBackground(Color.surface)
-        .task { await season.load(force: false) }
-        .sheet(isPresented: $showInventory, onDismiss: { Task { await season.load(force: true) } }) {
-            InventorySheet()
+    }
+
+    /// Global map: area and world rank (a spinner until it loads). Always there.
+    private var globalRow: some View {
+        HStack {
+            SocialSettingsLabel(title: "Mapa global", systemImage: "globe.europe.africa")
+            Spacer()
+            if let me = season.globalMe {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(Format.area(me.area))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    if let rank = me.worldRank {
+                        Text("Puesto \(rank) del mundo")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ProgressView()
+            }
         }
-        .sheet(isPresented: $showCityPicker, onDismiss: { Task { await season.load(force: true) } }) {
-            BaseCityPickerSheet(
-                current: season.globalMe.map(cityText),
-                manualLockedUntil: APIDate.parse(season.globalMe?.canChangeLocationAt)
-            )
-        }
-        .km2Confirm(
-            item: $detected,
-            title: { "¿Tu ciudad base es \($0.city) (\($0.countryName))?" },
-            message: { _ in "La usaremos para los rankings de tu país y tu ciudad y para los cofres de los clubes." },
-            destructive: false
-        ) { save($0) }
-        .errorAlert($errorMessage)
     }
 
     private func monthText(_ me: GlobalMe) -> String {
