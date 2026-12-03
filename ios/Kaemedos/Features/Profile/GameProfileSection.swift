@@ -226,7 +226,7 @@ final class BaseCityLocator {
 
     /// Saves it as the base city. false (and `.failed`) if it couldn't.
     @discardableResult
-    func save(_ city: DetectedCity) async -> Bool {
+    func save(_ city: DetectedCity, leaveClub: Bool = false) async -> Bool {
         phase = .saving
         do {
             try await APIClient.shared.send("PATCH", "/api/users/me/location", body: [
@@ -236,9 +236,12 @@ final class BaseCityLocator {
                 "lat": city.latitude,
                 "lng": city.longitude,
                 "source": city.fromGPS ? "gps" : "manual",
+                // Moving away from the club's city: the club is left in the same step (asked first)
+                "leaveClub": leaveClub,
             ])
             Haptics.success()
             await SeasonStore.shared.load(force: true)
+            if leaveClub { await ClubModel.shared.load(force: true) }
             phase = .idle
             return true
         } catch {

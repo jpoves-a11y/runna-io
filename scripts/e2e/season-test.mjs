@@ -199,6 +199,8 @@ const nomadSearch = (await call('GET', '/api/clubs/search?q=', { token: nomad.to
 check('the search lists only clubs of my city', nomadSearch.city === 'Huesca' && nomadSearch.clubs.every((c) => c.city === 'Huesca') && !nomadSearch.clubs.some((c) => c.id === club1.id), nomadSearch);
 const leaveCity = await call('PATCH', '/api/users/me/location', { token: ben.token, body: { city: 'Teruel', countryCode: 'ES', countryName: 'España' } });
 check("a member can't move to another city while in the club", leaveCity.status === 409 && leaveCity.data.code === 'club_city', leaveCity.data);
+const ownerMoves = await call('PATCH', '/api/users/me/location', { token: ana.token, body: { city: 'Teruel', countryCode: 'ES', countryName: 'España', lat: 40.34, lng: -1.1, source: 'gps', leaveClub: true } });
+check('leaving the club to move: a leader with members passes the leadership first', ownerMoves.status === 409 && ownerMoves.data.code === 'owner', ownerMoves.data);
 const invitedFromHuesca = await call('POST', `/api/clubs/${club1.id}/invites`, { token: ana.token, body: { userId: nomad.id } });
 check('nor be invited from another city', invitedFromHuesca.status === 409 && invitedFromHuesca.data.code === 'other_city', invitedFromHuesca.data);
 const twice = await call('POST', '/api/clubs/join-code', { token: cris.token, body: { code: club1.joinCode } });
@@ -612,8 +614,13 @@ check('marked as seen', (await call('POST', `/api/season/results/${summary.compe
 check('once seen it does not pop up again', (await call('GET', '/api/season/results/pending', { token: winnerUser.token })).data.results.length === 0);
 await call('POST', `/api/season/results/${hugoPending[0].competitionId}/seen`, { token: hugo.token, body: {} });
 check('nor for the member who did not take part', (await call('GET', '/api/season/results/pending', { token: hugo.token })).data.results.length === 0);
-const leaveNow = await call('POST', `/api/clubs/${club1.id}/leave`, { token: hugo.token, body: {} });
-check('leaving is allowed in the rest days', leaveNow.status === 200, leaveNow);
+// Moving to another city leaves the club in the same step (asked first in the app)
+const hugoMoves = await call('PATCH', '/api/users/me/location', { token: hugo.token, body: { city: 'Teruel', countryCode: 'ES', countryName: 'España', lat: 40.34, lng: -1.1, source: 'gps', leaveClub: true } });
+const hugoMembership = await one('select club_id from club_members where user_id = ?', [hugo.id]);
+check('moving city with "leave the club": left (in the rest days) and moved', hugoMoves.status === 200 && hugoMoves.data.leftClub === true && hugoMoves.data.city === 'Teruel' && !hugoMembership, { res: hugoMoves.data, hugoMembership });
+check('the club chat says why', (await chat(ana)).messages.some((m) => m.kind === 'system' && /Hugo ha dejado el club: se ha mudado de ciudad/.test(m.body)));
+const hugoBack = await call('PATCH', '/api/users/me/location', { token: hugo.token, body: { city: 'Zaragoza', countryCode: 'ES', countryName: 'España', lat: C[0], lng: C[1], source: 'gps' } });
+check('and back home (no club to leave now)', hugoBack.status === 200 && hugoBack.data.leftClub === false, hugoBack.data);
 
 // ───────────── Cycle 1: club duels ─────────────
 

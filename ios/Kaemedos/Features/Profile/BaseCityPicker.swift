@@ -2,7 +2,8 @@ import CoreLocation
 import SwiftUI
 
 /// Change the base city: where you are now (GPS, any time) or a city looked up by name (once every 30
-/// days). A club member can only pick their club's city: they leave the club first to move.
+/// days). Each club belongs to a city: moving to another one leaves the club, in the same step and
+/// asked first (not during a competition; a leader with members passes the leadership first).
 struct BaseCityPickerSheet: View {
     let current: String?
     /// Until when a city chosen by hand can't change (nil: it can now)
@@ -14,6 +15,8 @@ struct BaseCityPickerSheet: View {
     @State private var results: [DetectedCity] = []
     @State private var isSearching = false
     @State private var confirm: DetectedCity?
+    /// A city other than the club's: "leave the club and move?"
+    @State private var confirmLeaving: DetectedCity?
     @State private var errorMessage: String?
     @State private var club = ClubModel.shared
 
@@ -29,7 +32,7 @@ struct BaseCityPickerSheet: View {
                 }
                 if let clubCity = club.club?.city, let clubName = club.club?.name {
                     Section {
-                        Label("Estás en \(clubName), un club de \(clubCity). Para cambiar a otra ciudad, sal antes del club.", systemImage: "shield.lefthalf.filled")
+                        Label("Estás en \(clubName), un club de \(clubCity). Si cambias a otra ciudad, dejarás el club (te lo preguntaremos antes).", systemImage: "shield.lefthalf.filled")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -60,7 +63,7 @@ struct BaseCityPickerSheet: View {
                     }
                     ForEach(results, id: \.self) { city in
                         Button {
-                            confirm = city
+                            propose(city)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(city.city)
@@ -107,6 +110,13 @@ struct BaseCityPickerSheet: View {
             ) { city in
                 Task { await save(city) }
             }
+            .km2Confirm(
+                item: $confirmLeaving,
+                title: { "¿Salir de \(club.club?.name ?? "tu club") y cambiar a \($0.city)?" },
+                message: { _ in leavingMessage }
+            ) { city in
+                Task { await save(city, leaveClub: true) }
+            }
             .errorAlert($errorMessage)
         }
     }
@@ -115,8 +125,8 @@ struct BaseCityPickerSheet: View {
         await locator.locate()
         switch locator.phase {
         case .confirm(let city):
-            confirm = city
             locator.reset()
+            propose(city)
         case .denied:
             errorMessage = BaseCityLocator.deniedMessage
             locator.reset()
@@ -149,8 +159,28 @@ struct BaseCityPickerSheet: View {
         }
     }
 
-    private func save(_ city: DetectedCity) async {
-        if await locator.save(city) {
+    /// The city of my club, or another one (then leaving the club is part of the question).
+    private func propose(_ city: DetectedCity) {
+        if let clubCity = club.club?.city, !Self.same(city.city, clubCity) || (club.club?.countryCode.map { $0.uppercased() != city.countryCode.uppercased() } ?? false) {
+            confirmLeaving = city
+        } else {
+            confirm = city
+        }
+    }
+
+    private static func same(_ a: String, _ b: String) -> Bool {
+        a.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            == b.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    private var leavingMessage: String {
+        let alone = (club.detail?.members.count ?? 0) <= 1
+        let leaving = alone ? "Eres su único miembro: el club se borrará." : "Dejarás el club; sus compañeros verán en el chat que te has mudado."
+        return "Cada club es de una ciudad. \(leaving) Conservas tus poderes, tus premios y tu mapa global, y en tu nueva ciudad podrás unirte a otro club o crear uno."
+    }
+
+    private func save(_ city: DetectedCity, leaveClub: Bool = false) async {
+        if await locator.save(city, leaveClub: leaveClub) {
             dismiss()
         } else if case .failed(let message) = locator.phase {
             errorMessage = message

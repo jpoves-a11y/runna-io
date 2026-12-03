@@ -548,6 +548,8 @@ const competitionOf = async (index, club) => one('select * from club_competition
   check('a chest that has not come out yet cannot be opened', !(notYet.result.treasuresCollected ?? []).some((t) => t.treasureId === second.id), notYet.result.treasuresCollected);
   // Llave Maestra + Botín Doble: a run passing 500 m from the chest opens it, and it gives two items
   void after;
+  // Room in the inventory for both items (5 powers at most; earlier rewards of this test vary by date)
+  await db.execute({ sql: "update user_powers set status = 'used' where user_id = ? and status = 'available' and coalesce(scope, 'competition') != 'cosmetic'", args: [ana.id] });
   check('Llave Maestra and Botín Doble ready', (await activate(ana, 'master_key')).status === 200 && (await activate(ana, 'double_loot')).status === 200);
   const lat = Number(first.lat);
   const lng = Number(first.lng);
