@@ -1276,12 +1276,25 @@ export function registerGameRoutes(app: Hono<AppEnv>): void {
     const user = await game.getUserGameRow(userId);
     if (!user) return fail(c, 404, 'Usuario no encontrado.');
     const same = (user.city ?? '').toLowerCase() === city.toLowerCase() && user.country_code === countryCode;
-    // Club members share the club's city: moving away means leaving the club first
+    // Club members share the club's city: moving away means leaving the club. With `leaveClub` the
+    // app asked first and the club is left here (not during a competition; a leader with members
+    // passes the leadership first; a club of one is deleted)
     const membership = await game.getMembership(userId);
+    let leaveClub: { clubId: string; deleteClub: boolean } | null = null;
     if (membership && !same) {
       const club = await game.getClub(membership.clubId);
       if (club && !sameCity({ city, countryCode }, club)) {
-        return fail(c, 409, `Tu club, ${club.name}, es de ${club.city}. Sal del club antes de cambiar tu ciudad base.`, { code: 'club_city' });
+        if (input.leaveClub !== true) {
+          return fail(c, 409, `Tu club, ${club.name}, es de ${club.city}. Sal del club antes de cambiar tu ciudad base.`, { code: 'club_city', clubName: club.name, clubCity: club.city });
+        }
+        if (await inRunningCompetition(game, userId)) {
+          return fail(c, 409, `No puedes salir de ${club.name} mientras compites con él. Podrás cambiar de ciudad cuando acabe la competición.`, { code: 'competing' });
+        }
+        const members = await game.getClubMembers(club.id);
+        if (membership.role === 'owner' && members.length > 1) {
+          return fail(c, 409, `Eres el líder de ${club.name}: pasa el liderazgo a otro miembro antes de cambiar de ciudad.`, { code: 'owner' });
+        }
+        leaveClub = { clubId: club.id, deleteClub: membership.role === 'owner' };
       }
     }
     // Where you are now (the app's GPS): any time, you moved. A city chosen by hand: once every 30
@@ -1293,6 +1306,17 @@ export function registerGameRoutes(app: Hono<AppEnv>): void {
         return fail(c, 409, 'Una ciudad elegida a mano solo se puede cambiar una vez cada 30 días. Con tu ubicación actual puedes cambiarla cuando quieras.', { canChangeAt: new Date(next).toISOString(), code: 'too_soon' });
       }
     }
+    let leftClub = false;
+    if (leaveClub) {
+      if (leaveClub.deleteClub) {
+        await game.deleteClub(leaveClub.clubId);
+      } else {
+        await game.removeMember(leaveClub.clubId, userId);
+        const leaving = (await game.getUserLite([userId])).get(userId);
+        await game.postSystemMessage(leaveClub.clubId, `${leaving?.name ?? 'Alguien'} ha dejado el club: se ha mudado de ciudad.`);
+      }
+      leftClub = true;
+    }
     // Coordinates are rounded to ~1 km: they only place the city (chests), never the exact home
     const round = (v: number) => Math.round(v * 100) / 100;
     await game.setUserLocation(userId, {
@@ -1300,7 +1324,7 @@ export function registerGameRoutes(app: Hono<AppEnv>): void {
       lat: hasPoint ? round(lat) : (user.home_lat ?? null),
       lng: hasPoint ? round(lng) : (user.home_lng ?? null),
     });
-    return c.json({ success: true, city, countryCode, countryName });
+    return c.json({ success: true, city, countryCode, countryName, leftClub });
   }));
 
   // ── Rankings ──

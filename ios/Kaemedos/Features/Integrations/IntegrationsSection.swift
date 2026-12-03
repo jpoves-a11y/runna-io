@@ -40,7 +40,38 @@ struct IntegrationsSection: View {
                 healthRow
             }
         } header: {
+            // The load, alerts and dialogs hang from the header (one view): put on the Section, a
+            // List gives every row its own copy of them
             SocialSectionHeader(title: "Servicios conectados")
+            .task(id: router.reloadSignal) { await loadStatus() }
+            .alert("Integraciones", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(message ?? "")
+            }
+            .alert("Conectar con Strava", isPresented: $showStravaConsent) {
+                Button("Acepto y conectar") {
+                    Task { await connect("strava") }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("""
+                Al conectar Strava:
+                • Importaremos tus carreras de Strava a KM2.
+                • Tus rutas se convertirán en territorio visible para tus amigos en el mapa.
+                • Tu nombre de usuario aparecerá en el feed y en los rankings.
+                • Puedes desconectar Strava cuando quieras desde tu perfil.
+
+                Más información en la política de privacidad (Perfil > Información).
+                """)
+            }
+            .km2Confirm(
+                item: $providerToDisconnect,
+                title: { "¿Desconectar \(Self.displayName($0))?" },
+                message: { _ in "Ya no se importarán tus actividades nuevas. Tus rutas y territorios existentes no se borrarán." }
+            ) { provider in
+                Task { await disconnect(provider) }
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(footerText)
@@ -57,35 +88,6 @@ struct IntegrationsSection: View {
             }
         }
         .listRowBackground(Color.surface)
-        .task(id: router.reloadSignal) { await loadStatus() }
-        .alert("Integraciones", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(message ?? "")
-        }
-        .alert("Conectar con Strava", isPresented: $showStravaConsent) {
-            Button("Acepto y conectar") {
-                Task { await connect("strava") }
-            }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("""
-            Al conectar Strava:
-            • Importaremos tus carreras de Strava a KM2.
-            • Tus rutas se convertirán en territorio visible para tus amigos en el mapa.
-            • Tu nombre de usuario aparecerá en el feed y en los rankings.
-            • Puedes desconectar Strava cuando quieras desde tu perfil.
-
-            Más información en la política de privacidad (Perfil > Información).
-            """)
-        }
-        .km2Confirm(
-            item: $providerToDisconnect,
-            title: { "¿Desconectar \(Self.displayName($0))?" },
-            message: { _ in "Ya no se importarán tus actividades nuevas. Tus rutas y territorios existentes no se borrarán." }
-        ) { provider in
-            Task { await disconnect(provider) }
-        }
     }
 
     /// Strava, Polar, Suunto and Garmin with their "Actividades importadas" links, once the status is known.
