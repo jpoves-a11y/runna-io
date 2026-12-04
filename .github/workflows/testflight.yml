@@ -14,6 +14,8 @@ on:
           - macos-latest
           - macos-26
           - macos-15
+          # The owner's own Mac with the GitHub Actions runner open (when GitHub has no Macs free)
+          - self-hosted
 
 concurrency:
   group: testflight
@@ -30,13 +32,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 26
+      - name: Select Xcode
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE" ]; then
-            echo "::error::Xcode 26 is not installed on this runner"; ls -d /Applications/Xcode*.app; exit 1
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            # The owner's Mac: the Xcode it has selected (no sudo there)
+            xcode-select -p
+          else
+            XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+            if [ -z "$XCODE" ]; then
+              echo "::error::Xcode 26 or newer is not installed on this runner"; ls -d /Applications/Xcode*.app; exit 1
+            fi
+            sudo xcode-select -s "$XCODE/Contents/Developer"
           fi
-          sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
           # Xcode 26.3 built an app that crashed at launch (Swift concurrency, `async let`); 26.6 is the
           # newest known good one. Anything older is refused
